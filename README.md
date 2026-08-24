@@ -29,6 +29,8 @@ Then click the microphone icon in the menu bar and choose **Enable MicTrigger**.
 
 If Input Monitoring was previously denied, enable **MicTrigger** in System Settings, then quit and reopen the app. The installer prefers an available Developer ID or Apple Development signing identity so this approval remains attached to the app across rebuilds. An ad-hoc signed build has a changing code-hash identity and may require permission again after every rebuild.
 
+If Accessibility is visibly enabled but MicTrigger still reports it as blocked, install version 0.1.1 or later. Earlier builds checked only Core Graphics event-post preflight; current builds also honor macOS's Accessibility trust result. Remove any older MicTrigger entry, add `/Applications/MicTrigger.app` explicitly, then quit and reopen MicTrigger.
+
 Plug the DJI receiver into the Mac over USB-C. Bluetooth-only mode exposes audio but does not expose the shutter button.
 
 ## Defaults

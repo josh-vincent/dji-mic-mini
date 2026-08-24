@@ -3,7 +3,7 @@ set -euo pipefail
 
 PROJECT_ROOT="${0:A:h:h}"
 OUTPUT_DIR="${OUTPUT_DIR:-$PROJECT_ROOT/dist}"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.1.1}"
 APP_NAME="MicTrigger"
 VOLUME_NAME="MicTrigger"
 DMG_PATH="$OUTPUT_DIR/$APP_NAME-$VERSION.dmg"
@@ -22,7 +22,7 @@ function cleanup() {
 }
 trap cleanup EXIT
 
-OUTPUT_DIR="$OUTPUT_DIR" "$PROJECT_ROOT/scripts/build-app.sh"
+OUTPUT_DIR="$OUTPUT_DIR" VERSION="$VERSION" "$PROJECT_ROOT/scripts/build-app.sh"
 
 STAGING_DIR="$TEMP_DIR/staging"
 BACKGROUND_DIR="$STAGING_DIR/.background"

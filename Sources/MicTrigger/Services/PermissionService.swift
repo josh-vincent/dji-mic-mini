@@ -15,7 +15,14 @@ enum PermissionService {
     }
 
     static var hasAccessibility: Bool {
-        CGPreflightPostEventAccess()
+        accessibilityGranted(
+            axTrusted: AXIsProcessTrusted(),
+            postEventAccess: CGPreflightPostEventAccess()
+        )
+    }
+
+    static func accessibilityGranted(axTrusted: Bool, postEventAccess: Bool) -> Bool {
+        axTrusted || postEventAccess
     }
 
     @discardableResult

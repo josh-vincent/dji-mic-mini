@@ -2,6 +2,13 @@ import XCTest
 @testable import MicTrigger
 
 final class ModelTests: XCTestCase {
+    func testAccessibilityTrustIsRecognizedWhenAXGrantsBeforeEventPreflightRefreshes() {
+        XCTAssertTrue(PermissionService.accessibilityGranted(
+            axTrusted: true,
+            postEventAccess: false
+        ))
+    }
+
     func testDefaultMappingsCoverSingleDoubleAndTriplePresses() {
         XCTAssertEqual(TriggerMapping.defaults.map(\.pressCount), [1, 2, 3])
         XCTAssertEqual(TriggerMapping.defaults[0].action.display, "⌃⇧D")
