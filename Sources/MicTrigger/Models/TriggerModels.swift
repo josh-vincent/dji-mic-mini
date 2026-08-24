@@ -273,6 +273,7 @@ enum ActionPreset: String, CaseIterable, Identifiable {
     case codexToggleDictation
     case claudeQuickEntry
     case claudeVoiceDictation
+    case hermesVoiceMode
     case wisprHandsFree
     case wisprOptionDouble
     case macOSDictation
@@ -288,6 +289,7 @@ enum ActionPreset: String, CaseIterable, Identifiable {
         case .codexToggleDictation: "Codex Toggle Dictation · linked"
         case .claudeQuickEntry: "Claude Quick Entry · linked"
         case .claudeVoiceDictation: "Claude Voice Dictation · linked"
+        case .hermesVoiceMode: "Hermes Voice Mode"
         case .wisprHandsFree: "Wispr Flow Hands-free"
         case .wisprOptionDouble: "Wispr Flow Double Option"
         case .macOSDictation: "macOS Dictation"
@@ -308,6 +310,8 @@ enum ActionPreset: String, CaseIterable, Identifiable {
             LinkedShortcut.claudeQuickEntry.fallbackAction
         case .claudeVoiceDictation:
             LinkedShortcut.claudeVoiceDictation.fallbackAction
+        case .hermesVoiceMode:
+            .keyChord(KeyChord(keyCode: 11, modifiers: [.control], keyLabel: "B"))
         case .wisprHandsFree:
             .keyChord(KeyChord(keyCode: 49, modifiers: [.function], keyLabel: "Space"))
         case .wisprOptionDouble:
@@ -334,7 +338,7 @@ enum ActionPreset: String, CaseIterable, Identifiable {
         case .codexToggleDictation: .codexToggleDictation
         case .claudeQuickEntry: .claudeQuickEntry
         case .claudeVoiceDictation: .claudeVoiceDictation
-        case .wisprHandsFree, .wisprOptionDouble, .macOSDictation, .custom, .disabled: nil
+        case .hermesVoiceMode, .wisprHandsFree, .wisprOptionDouble, .macOSDictation, .custom, .disabled: nil
         }
     }
 

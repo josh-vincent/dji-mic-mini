@@ -49,6 +49,26 @@ final class ModelTests: XCTestCase {
         )
     }
 
+    func testHermesVoiceModePresetUsesDefaultRecordKey() {
+        XCTAssertEqual(ActionPreset.hermesVoiceMode.title, "Hermes Voice Mode")
+        XCTAssertEqual(ActionPreset.hermesVoiceMode.action.display, "⌃B")
+        guard case let .keyChord(chord) = ActionPreset.hermesVoiceMode.action else {
+            return XCTFail("Hermes Voice Mode should emit a key chord")
+        }
+        XCTAssertEqual(chord.keyCode, 11)
+        XCTAssertEqual(chord.modifiers, [.control])
+        XCTAssertEqual(ActionPreset.hermesVoiceMode.defaultBehavior, .tap)
+        XCTAssertNil(ActionPreset.hermesVoiceMode.linkedShortcut)
+        XCTAssertEqual(
+            ActionPreset.matching(TriggerMapping(
+                pressCount: 1,
+                title: "Hermes Voice Mode",
+                action: ActionPreset.hermesVoiceMode.action
+            )),
+            .hermesVoiceMode
+        )
+    }
+
     func testElectronAcceleratorParser() {
         XCTAssertEqual(
             ElectronAcceleratorParser.action(from: "Ctrl+Shift+D")?.display,

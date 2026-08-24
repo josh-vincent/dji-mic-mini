@@ -3,7 +3,7 @@ set -euo pipefail
 
 PROJECT_ROOT="${0:A:h:h}"
 OUTPUT_DIR="${OUTPUT_DIR:-$PROJECT_ROOT/dist}"
-VERSION="${VERSION:-0.1.1}"
+VERSION="${VERSION:-0.1.2}"
 APP_NAME="MicTrigger"
 VOLUME_NAME="MicTrigger"
 DMG_PATH="$OUTPUT_DIR/$APP_NAME-$VERSION.dmg"

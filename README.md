@@ -41,7 +41,11 @@ Plug the DJI receiver into the Mac over USB-C. Bluetooth-only mode exposes audio
 | Double press | Wispr Flow | Double-tap Option |
 | Triple press | macOS Dictation | Double-tap Fn |
 
-All three actions can be changed from the menu bar’s **Settings…** panel. Linked presets include Codex Voice Chat, Codex Hold to Dictate, Codex Toggle Dictation, Claude Quick Entry, and Claude Voice Dictation. Other presets include Wispr Flow Hands-free (Fn–Space), Wispr Flow Double Option, and macOS Dictation. A shortcut recorder supports other app-specific combinations.
+All three actions can be changed from the menu bar’s **Settings…** panel. Linked presets include Codex Voice Chat, Codex Hold to Dictate, Codex Toggle Dictation, Claude Quick Entry, and Claude Voice Dictation. Other presets include Hermes Voice Mode (Control–B), Wispr Flow Hands-free (Fn–Space), Wispr Flow Double Option, and macOS Dictation. A shortcut recorder supports other app-specific combinations.
+
+## Hermes voice mode
+
+Choose **Hermes Voice Mode** to send Control–B, the default recording key used by the Hermes CLI and TUI. Start Hermes and enable voice mode with `/voice on`; pressing the mapped Mic Mini gesture then starts recording. If you changed Hermes’s `voice.record_key` setting from its `ctrl+b` default, choose **Custom shortcut** in MicTrigger and record the same key combination.
 
 ## Linked Codex and Claude hotkeys
 
