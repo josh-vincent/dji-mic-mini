@@ -1,0 +1,243 @@
+name: Release MicTrigger
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Semantic version without the v prefix
+        required: true
+        type: string
+      build_number:
+        description: Incrementing CFBundleVersion
+        required: true
+        type: string
+      release_notes:
+        description: Markdown release notes
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mictrigger-production-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 45
+    environment: production-release
+    env:
+      VERSION: ${{ inputs.version }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Validate release inputs and secrets
+        env:
+          DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_BASE64 }}
+          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          REMOTE_MAIN_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          [[ "$GITHUB_SHA" == "$REMOTE_MAIN_SHA" ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ -n "$DEVELOPER_ID_CERTIFICATE_BASE64" ]]
+          [[ -n "$DEVELOPER_ID_CERTIFICATE_PASSWORD" ]]
+          [[ -n "$APPLE_ID" ]]
+          [[ -n "$APPLE_TEAM_ID" ]]
+          [[ -n "$APPLE_APP_SPECIFIC_PASSWORD" ]]
+          [[ -n "$SPARKLE_PRIVATE_KEY" ]]
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists" >&2
+            exit 1
+          fi
+          if TAG_REF="$(git ls-remote --exit-code --tags origin "refs/tags/v$VERSION")"; then
+            echo "Tag v$VERSION already exists: $TAG_REF" >&2
+            exit 1
+          else
+            TAG_STATUS=$?
+            [[ $TAG_STATUS -eq 2 ]] || exit "$TAG_STATUS"
+          fi
+          LATEST_TAG="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.draft == false and .prerelease == false)][0].tag_name // ""')"
+          VERSION_ARGUMENTS=(--version "$VERSION" --build-number "$BUILD_NUMBER")
+          if [[ -n "$LATEST_TAG" ]]; then
+            VERSION_ARGUMENTS+=(--latest-tag "$LATEST_TAG")
+            BASELINE_DIR="$RUNNER_TEMP/release-baseline"
+            mkdir -p "$BASELINE_DIR"
+            if gh release download "$LATEST_TAG" --pattern appcast.xml --dir "$BASELINE_DIR"; then
+              VERSION_ARGUMENTS+=(--appcast "$BASELINE_DIR/appcast.xml")
+            else
+              gh release download "$LATEST_TAG" --pattern 'MicTrigger-*.dmg' --dir "$BASELINE_DIR"
+              BASELINE_DMGS=("$BASELINE_DIR"/MicTrigger-*.dmg)
+              [[ ${#BASELINE_DMGS[@]} -eq 1 && -f "${BASELINE_DMGS[0]}" ]]
+              read -r BASELINE_VERSION BASELINE_BUILD \
+                < <(scripts/read-dmg-version.sh "${BASELINE_DMGS[0]}")
+              [[ "v$BASELINE_VERSION" == "$LATEST_TAG" ]]
+              VERSION_ARGUMENTS+=(--latest-build "$BASELINE_BUILD")
+            fi
+          fi
+          python3 scripts/validate-release-version.py "${VERSION_ARGUMENTS[@]}"
+
+      - name: Import Developer ID certificate
+        env:
+          DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_BASE64 }}
+          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          CERTIFICATE_PATH="$RUNNER_TEMP/developer-id.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/mictrigger-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          printf '%s' "$DEVELOPER_ID_CERTIFICATE_BASE64" | base64 -D > "$CERTIFICATE_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERTIFICATE_PATH" -P "$DEVELOPER_ID_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+          SIGNING_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F\" '/Developer ID Application:/{print $2; exit}')"
+          [[ -n "$SIGNING_IDENTITY" ]]
+          echo "SIGNING_IDENTITY=$SIGNING_IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build Developer ID signed DMG
+        run: |
+          set -euo pipefail
+          VERSION="$VERSION" BUILD_NUMBER="$BUILD_NUMBER" SIGNING_IDENTITY="$SIGNING_IDENTITY" ./scripts/create-dmg.sh
+          codesign --verify --deep --strict --verbose=2 dist/MicTrigger.app
+          codesign --verify --verbose=2 "dist/MicTrigger-$VERSION.dmg"
+
+      - name: Notarize and staple
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          DMG_PATH="dist/MicTrigger-$VERSION.dmg"
+          xcrun notarytool submit "$DMG_PATH" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --wait
+          xcrun stapler staple "$DMG_PATH"
+          xcrun stapler validate "$DMG_PATH"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG_PATH"
+
+      - name: Generate signed Sparkle appcast
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          PRIVATE_KEY_FILE="$RUNNER_TEMP/sparkle-private-key"
+          RELEASE_NOTES_FILE="dist/MicTrigger-$VERSION.md"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$PRIVATE_KEY_FILE"
+          chmod 600 "$PRIVATE_KEY_FILE"
+          printf '%s\n' "$RELEASE_NOTES" > "$RELEASE_NOTES_FILE"
+          cp "$RELEASE_NOTES_FILE" dist/github-release-notes.md
+          VERSION="$VERSION" \
+            SPARKLE_PRIVATE_KEY_FILE="$PRIVATE_KEY_FILE" \
+            RELEASE_NOTES_FILE="$RELEASE_NOTES_FILE" \
+            ./scripts/generate-appcast.sh
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" \
+            "dist/MicTrigger-$VERSION.dmg#MicTrigger $VERSION for macOS" \
+            "dist/MicTrigger-$VERSION.md#MicTrigger $VERSION release notes" \
+            "dist/appcast.xml#Sparkle appcast" \
+            --target "$GITHUB_SHA" \
+            --title "MicTrigger $VERSION" \
+            --notes-file dist/github-release-notes.md \
+            --draft
+          REMOTE_TAG_SHA="$(git ls-remote origin "refs/tags/v$VERSION" | awk '{print $1}')"
+          [[ "$REMOTE_TAG_SHA" == "$GITHUB_SHA" ]]
+
+      - name: Verify draft release assets
+        run: |
+          set -euo pipefail
+          PRIVATE_KEY_FILE="$RUNNER_TEMP/sparkle-private-key"
+          PUBLISHED_DIR="$RUNNER_TEMP/draft-release"
+          mkdir -p "$PUBLISHED_DIR"
+          gh release download "v$VERSION" --dir "$PUBLISHED_DIR"
+          cmp dist/appcast.xml "$PUBLISHED_DIR/appcast.xml"
+          cmp "dist/MicTrigger-$VERSION.dmg" "$PUBLISHED_DIR/MicTrigger-$VERSION.dmg"
+          cmp "dist/MicTrigger-$VERSION.md" "$PUBLISHED_DIR/MicTrigger-$VERSION.md"
+          python3 scripts/verify-release-assets.py \
+            --version "$VERSION" \
+            --build-number "$BUILD_NUMBER" \
+            --appcast "$PUBLISHED_DIR/appcast.xml" \
+            --dmg "$PUBLISHED_DIR/MicTrigger-$VERSION.dmg" \
+            --release-notes "$PUBLISHED_DIR/MicTrigger-$VERSION.md" \
+            --private-key-file "$PRIVATE_KEY_FILE" \
+            --sign-update .build/artifacts/sparkle/Sparkle/bin/sign_update
+
+      - name: Promote and verify latest release
+        run: |
+          set -euo pipefail
+          ROLLBACK_REQUIRED=false
+          cleanup_release() {
+            STATUS=$?
+            trap - EXIT INT TERM
+            if [[ "$ROLLBACK_REQUIRED" == true ]]; then
+              if ! gh release edit "v$VERSION" --draft; then
+                echo "Failed to roll v$VERSION back to draft." >&2
+                STATUS=1
+              elif [[ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" != true ]]; then
+                echo "Rollback verification failed for v$VERSION." >&2
+                STATUS=1
+              fi
+            fi
+            exit "$STATUS"
+          }
+          trap cleanup_release EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          REMOTE_TAG_SHA="$(git ls-remote origin "refs/tags/v$VERSION" | awk '{print $1}')"
+          [[ "$REMOTE_TAG_SHA" == "$GITHUB_SHA" ]]
+          ROLLBACK_REQUIRED=true
+          gh release edit "v$VERSION" --draft=false --latest
+
+          PRIVATE_KEY_FILE="$RUNNER_TEMP/sparkle-private-key"
+          LIVE_DIR="$RUNNER_TEMP/live-release"
+          mkdir -p "$LIVE_DIR"
+          curl --fail --location --retry 5 \
+            "https://github.com/josh-vincent/dji-mic-mini/releases/latest/download/appcast.xml" \
+            --output "$LIVE_DIR/appcast.xml"
+          curl --fail --location --retry 5 \
+            "https://github.com/josh-vincent/dji-mic-mini/releases/latest/download/MicTrigger-$VERSION.dmg" \
+            --output "$LIVE_DIR/MicTrigger-$VERSION.dmg"
+          curl --fail --location --retry 5 \
+            "https://github.com/josh-vincent/dji-mic-mini/releases/latest/download/MicTrigger-$VERSION.md" \
+            --output "$LIVE_DIR/MicTrigger-$VERSION.md"
+          cmp dist/appcast.xml "$LIVE_DIR/appcast.xml"
+          cmp "dist/MicTrigger-$VERSION.dmg" "$LIVE_DIR/MicTrigger-$VERSION.dmg"
+          cmp "dist/MicTrigger-$VERSION.md" "$LIVE_DIR/MicTrigger-$VERSION.md"
+          [[ "$(gh release view --json tagName --jq .tagName)" == "v$VERSION" ]]
+          python3 scripts/verify-release-assets.py \
+            --version "$VERSION" \
+            --build-number "$BUILD_NUMBER" \
+            --appcast "$LIVE_DIR/appcast.xml" \
+            --dmg "$LIVE_DIR/MicTrigger-$VERSION.dmg" \
+            --release-notes "$LIVE_DIR/MicTrigger-$VERSION.md" \
+            --private-key-file "$PRIVATE_KEY_FILE" \
+            --sign-update .build/artifacts/sparkle/Sparkle/bin/sign_update
+          [[ "$(git ls-remote origin "refs/tags/v$VERSION" | awk '{print $1}')" == "$GITHUB_SHA" ]]
+          ROLLBACK_REQUIRED=false
+          trap - EXIT INT TERM

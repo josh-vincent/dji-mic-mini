@@ -6,7 +6,13 @@ MicTrigger turns the DJI Mic Mini transmitter’s link/shutter button into confi
 
 Download the latest versioned `MicTrigger-*.dmg` from [GitHub Releases](https://github.com/josh-vincent/dji-mic-mini/releases/latest), open it, and drag **MicTrigger** onto **Applications**.
 
-The current preview build is signed with an Apple Development certificate but is not notarized for public distribution. On another Mac, macOS may require you to Control-click MicTrigger in Applications, choose **Open**, and confirm once. A warning-free double-click install requires a Developer ID Application certificate and Apple notarization.
+Release downloads are signed with the Golfy Pty Ltd Developer ID and notarized by Apple. macOS should allow a normal double-click installation on another Mac without the unidentified-developer workaround.
+
+## Updates
+
+MicTrigger includes Sparkle 2. Choose **Check for Updates…** from the menu-bar panel for a manual check. Production builds also check the signed update feed automatically once per day and notify you when a trusted GitHub Release is available; updates are not silently installed by default.
+
+Update archives, release notes, and the appcast are signed with a dedicated Sparkle Ed25519 key. Production releases must also be Developer ID-signed and Apple-notarized. See [RELEASING.md](RELEASING.md) for the release workflow and required GitHub secrets.
 
 ## Install
 
@@ -37,11 +43,11 @@ Plug the DJI receiver into the Mac over USB-C. Bluetooth-only mode exposes audio
 
 | Transmitter gesture | Action | Output |
 | --- | --- | --- |
-| Single press, then single press again | Codex Hold to Dictate | Hold, then release the Codex-configured hotkey |
+| Single press | Focused App Voice | Voice in the active Hermes, ChatGPT, or Claude window |
 | Double press | Wispr Flow | Double-tap Option |
 | Triple press | macOS Dictation | Double-tap Fn |
 
-All three actions can be changed from the menu bar’s **Settings…** panel. Linked presets include Codex Voice Chat, Codex Hold to Dictate, Codex Toggle Dictation, Claude Quick Entry, and Claude Voice Dictation. Other presets include Hermes Voice Mode (Control–B), Wispr Flow Hands-free (Fn–Space), Wispr Flow Double Option, and macOS Dictation. A shortcut recorder supports other app-specific combinations.
+All three actions can be changed from the menu bar’s **Settings…** panel. **Focused App Voice** snapshots the frontmost application on the first short tap and routes to the selected Hermes session (Control–B), ChatGPT chat (Control–Shift–V), or Claude composer (its configured Voice Dictation shortcut). If no supported assistant is focused, it sends nothing. Linked presets include Codex Voice Chat, Codex Hold to Dictate, Codex Toggle Dictation, Claude Quick Entry, and Claude Voice Dictation. Other presets include Hermes Voice Mode (Control–B), Wispr Flow Hands-free (Fn–Space), Wispr Flow Double Option, and macOS Dictation. A shortcut recorder supports other app-specific combinations.
 
 ## Hermes voice mode
 
@@ -60,7 +66,7 @@ Key-combination actions can use **Tap shortcut** or **Press once to hold · agai
 
 Held actions also have an **After release** option. Codex Hold to Dictate defaults to **Press Return**, so the second Mic Mini press releases the configured Codex shortcut, waits briefly for Codex to commit the transcription, and then taps Return.
 
-The single-press action has a 420 ms recognition delay so MicTrigger can distinguish it from double and triple presses. Press-and-hold is not mapped because DJI reserves a two-second hold for pairing.
+The single-press action has a 420 ms recognition delay so MicTrigger can distinguish it from double and triple presses. Only short, release-confirmed taps count: repeated down reports are ignored, and a press held longer than 800 ms cancels the pending sequence. Press-and-hold is not mapped because DJI reserves a two-second hold for pairing.
 
 ## Hardware behavior
 
@@ -79,10 +85,10 @@ iOS can use the Mic Mini button as a camera shutter in compatible foreground app
 ## Development
 
 ```sh
-swift test
-swift run MicTrigger
+swift test --disable-keychain
+swift run --disable-keychain MicTrigger
 ./scripts/build-app.sh
 ./scripts/create-dmg.sh
 ```
 
-The build script prefers a Developer ID or Apple Development signing identity from your keychain and otherwise falls back to ad-hoc signing. A warning-free public download must be signed with a Developer ID Application certificate and notarized before distribution.
+The build script embeds Sparkle and prefers a Developer ID or Apple Development signing identity from your keychain before falling back to ad-hoc signing. A warning-free public download and trusted in-app update must be signed with a Developer ID Application certificate and notarized before distribution.

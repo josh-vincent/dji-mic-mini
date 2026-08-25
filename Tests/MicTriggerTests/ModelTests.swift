@@ -2,6 +2,58 @@ import XCTest
 @testable import MicTrigger
 
 final class ModelTests: XCTestCase {
+    @MainActor
+    func testUpdateControllerDoesNotCheckWhenUnavailable() {
+        var checks = 0
+        let controller = UpdateController(
+            canCheckForUpdates: false,
+            checkAction: { checks += 1 }
+        )
+
+        controller.checkForUpdates()
+
+        XCTAssertEqual(checks, 0)
+    }
+
+    @MainActor
+    func testUpdateControllerChecksWhenAvailable() {
+        var checks = 0
+        let controller = UpdateController(
+            canCheckForUpdates: true,
+            checkAction: { checks += 1 }
+        )
+
+        controller.checkForUpdates()
+
+        XCTAssertEqual(checks, 1)
+    }
+
+    func testUpdateConfigurationRequiresFeedURLAndPublicKey() {
+        XCTAssertFalse(UpdateController.isConfigured(infoDictionary: nil))
+        XCTAssertFalse(UpdateController.isConfigured(infoDictionary: [
+            "SUFeedURL": "https://example.com/appcast.xml",
+        ]))
+        XCTAssertFalse(UpdateController.isConfigured(infoDictionary: [
+            "SUPublicEDKey": "187xpDyPXXdL8VbSOvNGKu5alS306sJ2LYhhbgSV+KA=",
+        ]))
+        XCTAssertFalse(UpdateController.isConfigured(infoDictionary: [
+            "SUFeedURL": "http://example.com/appcast.xml",
+            "SUPublicEDKey": "187xpDyPXXdL8VbSOvNGKu5alS306sJ2LYhhbgSV+KA=",
+        ]))
+        XCTAssertFalse(UpdateController.isConfigured(infoDictionary: [
+            "SUFeedURL": "not a URL",
+            "SUPublicEDKey": "187xpDyPXXdL8VbSOvNGKu5alS306sJ2LYhhbgSV+KA=",
+        ]))
+        XCTAssertFalse(UpdateController.isConfigured(infoDictionary: [
+            "SUFeedURL": "https://example.com/appcast.xml",
+            "SUPublicEDKey": "not-a-public-key",
+        ]))
+        XCTAssertTrue(UpdateController.isConfigured(infoDictionary: [
+            "SUFeedURL": "https://example.com/appcast.xml",
+            "SUPublicEDKey": "187xpDyPXXdL8VbSOvNGKu5alS306sJ2LYhhbgSV+KA=",
+        ]))
+    }
+
     func testAccessibilityTrustIsRecognizedWhenAXGrantsBeforeEventPreflightRefreshes() {
         XCTAssertTrue(PermissionService.accessibilityGranted(
             axTrusted: true,
@@ -11,10 +63,10 @@ final class ModelTests: XCTestCase {
 
     func testDefaultMappingsCoverSingleDoubleAndTriplePresses() {
         XCTAssertEqual(TriggerMapping.defaults.map(\.pressCount), [1, 2, 3])
-        XCTAssertEqual(TriggerMapping.defaults[0].action.display, "⌃⇧D")
-        XCTAssertEqual(TriggerMapping.defaults[0].behavior, .toggleHold)
-        XCTAssertEqual(TriggerMapping.defaults[0].releaseFollowUp, .pressReturn)
-        XCTAssertEqual(TriggerMapping.defaults[0].linkedShortcut, .codexHoldToDictate)
+        XCTAssertEqual(TriggerMapping.defaults[0].action, .focusedAppVoice)
+        XCTAssertEqual(TriggerMapping.defaults[0].behavior, .tap)
+        XCTAssertEqual(TriggerMapping.defaults[0].releaseFollowUp, .none)
+        XCTAssertNil(TriggerMapping.defaults[0].linkedShortcut)
         XCTAssertEqual(TriggerMapping.defaults[1].action.display, "⌥  ⌥")
         XCTAssertEqual(TriggerMapping.defaults[2].action.display, "fn  fn")
     }
@@ -33,7 +85,7 @@ final class ModelTests: XCTestCase {
     }
 
     func testPresetRecognition() {
-        XCTAssertEqual(ActionPreset.matching(TriggerMapping.defaults[0]), .codexDictate)
+        XCTAssertEqual(ActionPreset.matching(TriggerMapping.defaults[0]), .focusedAppVoice)
         XCTAssertEqual(ActionPreset.matching(TriggerMapping(
             pressCount: 2,
             title: "Wispr",
@@ -67,6 +119,60 @@ final class ModelTests: XCTestCase {
             )),
             .hermesVoiceMode
         )
+    }
+
+    func testFocusedVoiceRoutesHermesToItsCurrentComposer() throws {
+        let route = try XCTUnwrap(FocusedAppVoiceRouter().resolve(
+            bundleIdentifier: "com.nousresearch.hermes",
+            linkedAction: { _ in nil }
+        ))
+
+        XCTAssertEqual(route.appName, "Hermes")
+        XCTAssertEqual(route.action, ActionPreset.hermesVoiceMode.action)
+    }
+
+    func testFocusedVoiceRoutesChatGPTToItsCurrentChat() throws {
+        let route = try XCTUnwrap(FocusedAppVoiceRouter().resolve(
+            bundleIdentifier: "com.openai.codex",
+            linkedAction: { _ in nil }
+        ))
+
+        XCTAssertEqual(route.appName, "ChatGPT")
+        XCTAssertEqual(route.action.display, "⌃⇧V")
+        guard case let .keyChord(chord) = route.action else {
+            return XCTFail("ChatGPT current-chat voice should emit a key chord")
+        }
+        XCTAssertEqual(chord.keyCode, 9)
+        XCTAssertEqual(chord.modifiers, [.control, .shift])
+    }
+
+    func testFocusedVoiceRoutesClaudeUsingItsConfiguredDictationShortcut() throws {
+        let claudeAction = ShortcutAction.modifierTaps(key: .capsLock, count: 1)
+        let route = try XCTUnwrap(FocusedAppVoiceRouter().resolve(
+            bundleIdentifier: "com.anthropic.claudefordesktop",
+            linkedAction: { linked in
+                linked == .claudeVoiceDictation ? claudeAction : nil
+            }
+        ))
+
+        XCTAssertEqual(route.appName, "Claude")
+        XCTAssertEqual(route.action, claudeAction)
+    }
+
+    func testFocusedVoiceDoesNotRouteClaudeWhenDictationIsUnassigned() {
+        let route = FocusedAppVoiceRouter().resolve(
+            bundleIdentifier: "com.anthropic.claudefordesktop",
+            linkedAction: { _ in .disabled }
+        )
+
+        XCTAssertNil(route)
+    }
+
+    func testFocusedAppVoicePresetIsContextual() {
+        XCTAssertEqual(ActionPreset.focusedAppVoice.title, "Focused App Voice")
+        XCTAssertEqual(ActionPreset.focusedAppVoice.action, .focusedAppVoice)
+        XCTAssertEqual(ActionPreset.focusedAppVoice.action.display, "Active assistant")
+        XCTAssertEqual(ActionPreset.focusedAppVoice.defaultBehavior, .tap)
     }
 
     func testElectronAcceleratorParser() {
@@ -143,13 +249,142 @@ final class ModelTests: XCTestCase {
         }
 
         queue.async {
-            recognizer.registerPress()
-            recognizer.registerPress()
-            recognizer.registerPress()
+            recognizer.register(.down, at: 0)
+            recognizer.register(.up, at: 0.1)
+            recognizer.register(.down, at: 0.2)
+            recognizer.register(.up, at: 0.3)
+            recognizer.register(.down, at: 0.4)
+            recognizer.register(.up, at: 0.5)
         }
 
         wait(for: [expectation], timeout: 1)
         XCTAssertEqual(received, 3)
+    }
+
+    func testPressIsCountedOnlyAfterRelease() {
+        let queue = DispatchQueue(label: "PressSequenceRecognizerReleaseTests")
+        let recognizer = PressSequenceRecognizer(interval: 5, maximumTapDuration: 1, queue: queue)
+        var received: [Int] = []
+        recognizer.onSequence = { received.append($0) }
+
+        queue.sync {
+            recognizer.register(.down, at: 0)
+            recognizer.flush()
+            XCTAssertTrue(received.isEmpty)
+
+            recognizer.register(.up, at: 0.2)
+            recognizer.flush()
+        }
+
+        XCTAssertEqual(received, [1])
+    }
+
+    func testRepeatedDownReportsCountAsOneTap() {
+        let queue = DispatchQueue(label: "PressSequenceRecognizerRepeatTests")
+        let recognizer = PressSequenceRecognizer(interval: 5, maximumTapDuration: 1, queue: queue)
+        var received: [Int] = []
+        recognizer.onSequence = { received.append($0) }
+
+        queue.sync {
+            recognizer.register(.down, at: 0)
+            recognizer.register(.down, at: 0.1)
+            recognizer.register(.up, at: 0.2)
+            recognizer.flush()
+        }
+
+        XCTAssertEqual(received, [1])
+    }
+
+    func testLongHoldCancelsPendingTapSequence() {
+        let queue = DispatchQueue(label: "PressSequenceRecognizerHoldTests")
+        let recognizer = PressSequenceRecognizer(interval: 5, maximumTapDuration: 0.5, queue: queue)
+        var received: [Int] = []
+        var cancelled = false
+        recognizer.onSequence = { received.append($0) }
+        recognizer.onCancelled = { cancelled = true }
+
+        queue.sync {
+            recognizer.register(.down, at: 0)
+            recognizer.register(.up, at: 0.1)
+            recognizer.register(.down, at: 0.2)
+            recognizer.register(.up, at: 1)
+            recognizer.flush()
+        }
+
+        XCTAssertTrue(cancelled)
+        XCTAssertTrue(received.isEmpty)
+    }
+
+    func testAutoRepeatAfterHoldTimeoutRemainsIgnoredUntilRelease() {
+        let queue = DispatchQueue(label: "PressSequenceRecognizerExpiredHoldTests")
+        let recognizer = PressSequenceRecognizer(interval: 5, maximumTapDuration: 0.01, queue: queue)
+        let cancelled = expectation(description: "hold cancelled")
+        var received: [Int] = []
+        recognizer.onSequence = { received.append($0) }
+        recognizer.onCancelled = { cancelled.fulfill() }
+
+        queue.sync {
+            recognizer.register(.down, at: 0)
+        }
+        wait(for: [cancelled], timeout: 1)
+
+        queue.sync {
+            recognizer.register(.down, at: 1)
+            recognizer.register(.up, at: 1.001)
+            recognizer.flush()
+        }
+
+        XCTAssertTrue(received.isEmpty)
+    }
+
+    func testSequenceStartIsReportedOnlyForAnAcceptedNewSequence() {
+        let queue = DispatchQueue(label: "PressSequenceRecognizerStartTests")
+        let recognizer = PressSequenceRecognizer(interval: 5, maximumTapDuration: 0.01, queue: queue)
+        let cancelled = expectation(description: "hold cancelled")
+        var starts = 0
+        recognizer.onSequenceStarted = { starts += 1 }
+        recognizer.onCancelled = { cancelled.fulfill() }
+
+        queue.sync {
+            recognizer.register(.down, at: 0)
+            recognizer.register(.down, at: 0.001)
+        }
+        wait(for: [cancelled], timeout: 1)
+
+        queue.sync {
+            recognizer.register(.down, at: 1)
+            recognizer.register(.up, at: 1.001)
+            recognizer.register(.down, at: 2)
+        }
+
+        XCTAssertEqual(starts, 2)
+    }
+
+    func testSequenceCallbacksOwnTargetsSynchronouslyAcrossBackToBackSequences() {
+        let queue = DispatchQueue(label: "PressSequenceRecognizerContextTests")
+        let recognizer = PressSequenceRecognizer(interval: 5, maximumTapDuration: 1, queue: queue)
+        var nextTarget = "Hermes"
+        var pendingTarget: String?
+        var receivedTargets: [String?] = []
+        recognizer.onSequenceStarted = { pendingTarget = nextTarget }
+        recognizer.onSequence = { _ in
+            receivedTargets.append(pendingTarget)
+            pendingTarget = nil
+        }
+
+        queue.sync {
+            for index in 0..<3 {
+                let timestamp = Double(index) * 0.2
+                recognizer.register(.down, at: timestamp)
+                recognizer.register(.up, at: timestamp + 0.1)
+            }
+            nextTarget = "Claude"
+            recognizer.register(.down, at: 1)
+            recognizer.register(.up, at: 1.1)
+            recognizer.flush()
+        }
+
+        XCTAssertEqual(receivedTargets, ["Hermes", "Claude"])
     }
 
     func testLegacyCodexMappingMigratesToToggleHold() throws {
@@ -220,6 +455,27 @@ final class ModelTests: XCTestCase {
         )
         XCTAssertEqual(events.map(\.0), [2, 2, 36, 36])
         XCTAssertEqual(events.map(\.1), [true, false, true, false])
+    }
+
+    func testEmissionGuardPreventsShortcutPostingAfterFocusChanges() {
+        var events: [(CGKeyCode, Bool)] = []
+        let emitter = ShortcutEmitter(
+            permissionCheck: { true },
+            eventPoster: { code, _, isDown in
+                events.append((code, isDown))
+                return true
+            }
+        )
+
+        XCTAssertEqual(
+            emitter.emit(
+                ActionPreset.hermesVoiceMode.action,
+                behavior: .tap,
+                emissionGuard: { false }
+            ),
+            .failed
+        )
+        XCTAssertTrue(events.isEmpty)
     }
 
     func testSavedOptionCodexShortcutMigratesToControl() throws {

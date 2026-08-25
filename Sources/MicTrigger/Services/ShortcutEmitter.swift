@@ -31,9 +31,11 @@ final class ShortcutEmitter {
     func emit(
         _ action: ShortcutAction,
         behavior: TriggerBehavior,
-        releaseFollowUp: ReleaseFollowUp = .none
+        releaseFollowUp: ReleaseFollowUp = .none,
+        emissionGuard: () -> Bool = { true }
     ) -> ShortcutEmission {
         guard permissionCheck() else { return .failed }
+        guard emissionGuard() else { return .failed }
 
         if behavior == .toggleHold, case let .keyChord(chord) = action {
             if heldChord == chord {
@@ -62,6 +64,8 @@ final class ShortcutEmitter {
                 }
             }
             return .tapped
+        case .focusedAppVoice:
+            return .failed
         case .disabled:
             return .tapped
         }

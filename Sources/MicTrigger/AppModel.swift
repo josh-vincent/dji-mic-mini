@@ -26,8 +26,10 @@ final class AppModel: ObservableObject {
     private let recognizer = PressSequenceRecognizer()
     private let shortcutEmitter = ShortcutEmitter()
     private let appHotkeys = AppHotkeyConfigurationService()
+    private let focusedVoiceRouter = FocusedAppVoiceRouter()
     private var permissionTimer: Timer?
     private var hasStarted = false
+    private var pendingFocusedBundleIdentifier: String?
 
     init() {
         preferences = AppPreferences.load()
@@ -44,16 +46,32 @@ final class AppModel: ObservableObject {
                 }
             }
         }
-        monitor.onButtonPress = { [weak self] device in
-            Task { @MainActor in
-                self?.handleButtonPress(from: device)
+        monitor.onButtonEvent = { [weak self] device, phase in
+            MainActor.assumeIsolated {
+                self?.handleButtonEvent(from: device, phase: phase)
             }
         }
         monitor.onError = { [weak self] message in
             Task { @MainActor in self?.errorMessage = message }
         }
+        recognizer.onSequenceStarted = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.pendingFocusedBundleIdentifier = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            }
+        }
         recognizer.onSequence = { [weak self] count in
-            Task { @MainActor in self?.runMapping(for: count) }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let bundleIdentifier = self.pendingFocusedBundleIdentifier
+                self.pendingFocusedBundleIdentifier = nil
+                self.runMapping(for: count, focusedBundleIdentifier: bundleIdentifier)
+            }
+        }
+        recognizer.onCancelled = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.pendingFocusedBundleIdentifier = nil
+                self?.lastTrigger = "Button hold ignored — reserved for DJI pairing"
+            }
         }
 
         Task { @MainActor [weak self] in
@@ -172,8 +190,8 @@ final class AppModel: ObservableObject {
         ))
     }
 
-    private func handleButtonPress(from device: DeviceIdentity) {
-        if isLearning {
+    private func handleButtonEvent(from device: DeviceIdentity, phase: ButtonPhase) {
+        if isLearning, phase == .down {
             preferences.selectedDevice = device
             isLearning = false
             receiverConnected = true
@@ -187,11 +205,27 @@ final class AppModel: ObservableObject {
               preferences.isEnabled
         else { return }
         lastTrigger = "Button received — recognizing presses…"
-        recognizer.registerPress()
+        recognizer.register(phase)
     }
 
-    private func runMapping(for count: Int) {
-        guard let mapping = preferences.mappings.first(where: { $0.pressCount == count }) else { return }
+    private func runMapping(for count: Int, focusedBundleIdentifier: String?) {
+        guard let configuredMapping = preferences.mappings.first(where: { $0.pressCount == count }) else {
+            return
+        }
+        var mapping = configuredMapping
+        var requiredFocusedBundleIdentifier: String?
+        if mapping.action == .focusedAppVoice {
+            guard let route = focusedVoiceRouter.resolve(
+                bundleIdentifier: focusedBundleIdentifier,
+                linkedAction: { [appHotkeys] in appHotkeys.action(for: $0) }
+            ) else {
+                lastTrigger = "\(mapping.pressLabel) · No supported assistant focused"
+                return
+            }
+            requiredFocusedBundleIdentifier = focusedBundleIdentifier
+            mapping.title = "\(route.appName) Voice"
+            mapping.action = route.action
+        }
         guard mapping.action != .disabled else {
             lastTrigger = "\(mapping.pressLabel) · No action"
             return
@@ -209,7 +243,11 @@ final class AppModel: ObservableObject {
         let emitted = shortcutEmitter.emit(
             mapping.action,
             behavior: mapping.behavior,
-            releaseFollowUp: mapping.releaseFollowUp
+            releaseFollowUp: mapping.releaseFollowUp,
+            emissionGuard: {
+                guard let requiredFocusedBundleIdentifier else { return true }
+                return NSWorkspace.shared.frontmostApplication?.bundleIdentifier == requiredFocusedBundleIdentifier
+            }
         )
         switch emitted {
         case .tapped:

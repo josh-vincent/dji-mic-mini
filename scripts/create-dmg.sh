@@ -91,7 +91,11 @@ hdiutil convert "$TEMP_DIR/read-write.dmg" \
   -o "$DMG_PATH" >/dev/null
 
 if [[ -n "${SIGNING_IDENTITY:-}" ]]; then
-  codesign --force --timestamp=none --sign "$SIGNING_IDENTITY" "$DMG_PATH"
+  TIMESTAMP_ARGUMENT="--timestamp=none"
+  if [[ "$SIGNING_IDENTITY" == Developer\ ID\ Application:* ]]; then
+    TIMESTAMP_ARGUMENT="--timestamp"
+  fi
+  codesign --force "$TIMESTAMP_ARGUMENT" --sign "$SIGNING_IDENTITY" "$DMG_PATH"
 fi
 
 hdiutil verify "$DMG_PATH" >/dev/null

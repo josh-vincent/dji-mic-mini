@@ -64,6 +64,15 @@ struct MappingEditor: View {
                 onChange(workingMapping)
             }
 
+            if preset == .focusedAppVoice {
+                Label(
+                    "Routes to the active Hermes session, ChatGPT chat, or Claude composer",
+                    systemImage: "macwindow.on.rectangle"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
             if let linked = workingMapping.linkedShortcut {
                 Label(
                     workingMapping.action == .disabled

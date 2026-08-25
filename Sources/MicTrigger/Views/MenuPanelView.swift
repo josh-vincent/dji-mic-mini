@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MenuPanelView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var updater: UpdateController
 
     private var isReady: Bool {
         model.receiverConnected && model.hasInputMonitoring && model.hasAccessibility
@@ -79,6 +80,10 @@ struct MenuPanelView: View {
                 SettingsLink {
                     Text("Settings…")
                 }
+                Button("Check for Updates…") {
+                    updater.checkForUpdates()
+                }
+                .disabled(!updater.canCheckForUpdates)
                 Spacer()
                 Button("Quit") {
                     model.shutdown()

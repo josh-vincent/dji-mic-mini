@@ -19,7 +19,7 @@ final class DJIButtonMonitor {
     }
 
     var onConnectionChanged: ((Bool, DeviceIdentity?) -> Void)?
-    var onButtonPress: ((DeviceIdentity) -> Void)?
+    var onButtonEvent: ((DeviceIdentity, ButtonPhase) -> Void)?
     var onError: ((String) -> Void)?
 
     private var manager: IOHIDManager?
@@ -110,7 +110,6 @@ final class DJIButtonMonitor {
     }
 
     private func received(_ value: IOHIDValue) {
-        guard IOHIDValueGetIntegerValue(value) != 0 else { return }
         let element = IOHIDValueGetElement(value)
         let usagePage = IOHIDElementGetUsagePage(element)
         let usage = IOHIDElementGetUsage(element)
@@ -119,8 +118,9 @@ final class DJIButtonMonitor {
         guard usagePage == 0x0C, usage == 0xE9 || usage == 0xEA else { return }
         let device = IOHIDElementGetDevice(element)
         let identity = identity(for: device)
+        let phase: ButtonPhase = IOHIDValueGetIntegerValue(value) == 0 ? .up : .down
         DispatchQueue.main.async { [weak self] in
-            self?.onButtonPress?(identity)
+            self?.onButtonEvent?(identity, phase)
         }
     }
 

@@ -115,6 +115,7 @@ struct KeyChord: Codable, Equatable {
 enum ShortcutAction: Codable, Equatable {
     case keyChord(KeyChord)
     case modifierTaps(key: ModifierKey, count: Int)
+    case focusedAppVoice
     case disabled
 
     var display: String {
@@ -123,6 +124,8 @@ enum ShortcutAction: Codable, Equatable {
             chord.display
         case let .modifierTaps(key, count):
             Array(repeating: key.symbol, count: count).joined(separator: "  ")
+        case .focusedAppVoice:
+            "Active assistant"
         case .disabled:
             "No action"
         }
@@ -268,6 +271,7 @@ struct TriggerMapping: Codable, Equatable, Identifiable {
 }
 
 enum ActionPreset: String, CaseIterable, Identifiable {
+    case focusedAppVoice
     case codexVoiceChat
     case codexDictate
     case codexToggleDictation
@@ -284,6 +288,7 @@ enum ActionPreset: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .focusedAppVoice: "Focused App Voice"
         case .codexVoiceChat: "Codex Voice Chat · linked"
         case .codexDictate: "Codex Hold to Dictate · linked"
         case .codexToggleDictation: "Codex Toggle Dictation · linked"
@@ -300,6 +305,8 @@ enum ActionPreset: String, CaseIterable, Identifiable {
 
     var action: ShortcutAction {
         switch self {
+        case .focusedAppVoice:
+            .focusedAppVoice
         case .codexVoiceChat:
             LinkedShortcut.codexVoiceChat.fallbackAction
         case .codexDictate:
@@ -338,7 +345,7 @@ enum ActionPreset: String, CaseIterable, Identifiable {
         case .codexToggleDictation: .codexToggleDictation
         case .claudeQuickEntry: .claudeQuickEntry
         case .claudeVoiceDictation: .claudeVoiceDictation
-        case .hermesVoiceMode, .wisprHandsFree, .wisprOptionDouble, .macOSDictation, .custom, .disabled: nil
+        case .focusedAppVoice, .hermesVoiceMode, .wisprHandsFree, .wisprOptionDouble, .macOSDictation, .custom, .disabled: nil
         }
     }
 
@@ -358,11 +365,8 @@ extension TriggerMapping {
     static let defaults: [TriggerMapping] = [
         TriggerMapping(
             pressCount: 1,
-            title: LinkedShortcut.codexHoldToDictate.title,
-            action: ActionPreset.codexDictate.action,
-            behavior: .toggleHold,
-            releaseFollowUp: .pressReturn,
-            linkedShortcut: .codexHoldToDictate
+            title: ActionPreset.focusedAppVoice.title,
+            action: ActionPreset.focusedAppVoice.action
         ),
         TriggerMapping(pressCount: 2, title: "Wispr Flow", action: ActionPreset.wisprOptionDouble.action),
         TriggerMapping(pressCount: 3, title: "macOS Dictation", action: ActionPreset.macOSDictation.action),

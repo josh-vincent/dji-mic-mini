@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct MicTriggerApp: App {
     @StateObject private var model = AppModel()
+    @StateObject private var updater = UpdateController()
 
     init() {
         NSApplication.shared.setActivationPolicy(.accessory)
@@ -13,6 +14,7 @@ struct MicTriggerApp: App {
         MenuBarExtra {
             MenuPanelView()
                 .environmentObject(model)
+                .environmentObject(updater)
                 .task { model.start() }
         } label: {
             Image(systemName: model.receiverConnected && model.preferences.isEnabled
