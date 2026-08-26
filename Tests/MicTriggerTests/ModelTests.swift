@@ -127,23 +127,68 @@ final class ModelTests: XCTestCase {
             linkedAction: { _ in nil }
         ))
 
-        XCTAssertEqual(route.appName, "Hermes")
+        XCTAssertEqual(route.title, "Hermes Voice")
         XCTAssertEqual(route.action, ActionPreset.hermesVoiceMode.action)
     }
 
-    func testFocusedVoiceRoutesChatGPTToItsCurrentChat() throws {
+    func testFocusedVoiceRoutesCodexUsingItsConfiguredHoldToDictateShortcut() throws {
+        let codexAction = ShortcutAction.keyChord(KeyChord(
+            keyCode: 2,
+            modifiers: [.control, .shift],
+            keyLabel: "D"
+        ))
+        let route = try XCTUnwrap(FocusedAppVoiceRouter().resolve(
+            bundleIdentifier: "com.openai.codex",
+            linkedAction: { linked in
+                linked == .codexHoldToDictate ? codexAction : nil
+            }
+        ))
+
+        XCTAssertEqual(route.title, "Codex Hold to Dictate")
+        XCTAssertEqual(route.action, codexAction)
+        XCTAssertEqual(route.behavior, .toggleHold)
+        XCTAssertEqual(route.releaseFollowUp, .pressReturn)
+    }
+
+    func testFocusedVoiceUsesDefaultCodexHoldWhenConfigurationIsMissing() throws {
         let route = try XCTUnwrap(FocusedAppVoiceRouter().resolve(
             bundleIdentifier: "com.openai.codex",
             linkedAction: { _ in nil }
         ))
 
-        XCTAssertEqual(route.appName, "ChatGPT")
-        XCTAssertEqual(route.action.display, "⌃⇧V")
-        guard case let .keyChord(chord) = route.action else {
-            return XCTFail("ChatGPT current-chat voice should emit a key chord")
-        }
-        XCTAssertEqual(chord.keyCode, 9)
-        XCTAssertEqual(chord.modifiers, [.control, .shift])
+        XCTAssertEqual(route.action, LinkedShortcut.codexHoldToDictate.fallbackAction)
+        XCTAssertEqual(route.behavior, .toggleHold)
+        XCTAssertEqual(route.releaseFollowUp, .pressReturn)
+    }
+
+    func testFocusedVoiceHonorsDisabledCodexHoldConfiguration() throws {
+        let route = try XCTUnwrap(FocusedAppVoiceRouter().resolve(
+            bundleIdentifier: "com.openai.codex",
+            linkedAction: { _ in .disabled }
+        ))
+
+        XCTAssertEqual(route.action, .disabled)
+    }
+
+    func testFocusedVoiceRejectsModifierOnlyCodexHoldConfiguration() throws {
+        let route = try XCTUnwrap(FocusedAppVoiceRouter().resolve(
+            bundleIdentifier: "com.openai.codex",
+            linkedAction: { _ in .modifierTaps(key: .control, count: 1) }
+        ))
+
+        XCTAssertEqual(route.action, .disabled)
+    }
+
+    func testFocusedVoiceRejectsMultiModifierOnlyCodexHoldConfiguration() throws {
+        let modifierOnlyAction = try XCTUnwrap(
+            ElectronAcceleratorParser.action(from: "Ctrl+Shift")
+        )
+        let route = try XCTUnwrap(FocusedAppVoiceRouter().resolve(
+            bundleIdentifier: "com.openai.codex",
+            linkedAction: { _ in modifierOnlyAction }
+        ))
+
+        XCTAssertEqual(route.action, .disabled)
     }
 
     func testFocusedVoiceRoutesClaudeUsingItsConfiguredDictationShortcut() throws {
@@ -155,23 +200,66 @@ final class ModelTests: XCTestCase {
             }
         ))
 
-        XCTAssertEqual(route.appName, "Claude")
+        XCTAssertEqual(route.title, "Claude Voice Dictation")
         XCTAssertEqual(route.action, claudeAction)
     }
 
-    func testFocusedVoiceDoesNotRouteClaudeWhenDictationIsUnassigned() {
-        let route = FocusedAppVoiceRouter().resolve(
+    func testFocusedVoiceHonorsDisabledClaudeVoiceConfiguration() throws {
+        let route = try XCTUnwrap(FocusedAppVoiceRouter().resolve(
             bundleIdentifier: "com.anthropic.claudefordesktop",
             linkedAction: { _ in .disabled }
-        )
+        ))
 
-        XCTAssertNil(route)
+        XCTAssertEqual(route.title, "Claude Voice Dictation")
+        XCTAssertEqual(route.action, .disabled)
+    }
+
+    func testFocusedVoiceUsesMacOSDictationWhenClaudeConfigurationIsMissing() throws {
+        let route = try XCTUnwrap(FocusedAppVoiceRouter().resolve(
+            bundleIdentifier: "com.anthropic.claudefordesktop",
+            linkedAction: { _ in nil }
+        ))
+
+        XCTAssertEqual(route.title, "Claude · macOS Dictation")
+        XCTAssertEqual(route.action, ActionPreset.macOSDictation.action)
+    }
+
+    func testFocusedVoiceUsesMacOSDictationForOtherFocusedApps() throws {
+        let bundleIdentifiers = [
+            "com.apple.MobileSMS",
+            "net.whatsapp.WhatsApp",
+            "com.hnc.Discord",
+            "org.mozilla.firefox",
+            "com.apple.Safari",
+            "com.google.Chrome",
+        ]
+
+        for bundleIdentifier in bundleIdentifiers {
+            let route = try XCTUnwrap(
+                FocusedAppVoiceRouter().resolve(
+                    bundleIdentifier: bundleIdentifier,
+                    linkedAction: { _ in nil }
+                ),
+                "Expected focused voice routing for \(bundleIdentifier)"
+            )
+            XCTAssertEqual(route.title, "macOS Dictation")
+            XCTAssertEqual(route.action, ActionPreset.macOSDictation.action)
+            XCTAssertEqual(route.behavior, .tap)
+            XCTAssertEqual(route.releaseFollowUp, .none)
+        }
+    }
+
+    func testFocusedVoiceDoesNothingWithoutAFocusedApplication() {
+        XCTAssertNil(FocusedAppVoiceRouter().resolve(
+            bundleIdentifier: nil,
+            linkedAction: { _ in nil }
+        ))
     }
 
     func testFocusedAppVoicePresetIsContextual() {
         XCTAssertEqual(ActionPreset.focusedAppVoice.title, "Focused App Voice")
         XCTAssertEqual(ActionPreset.focusedAppVoice.action, .focusedAppVoice)
-        XCTAssertEqual(ActionPreset.focusedAppVoice.action.display, "Active assistant")
+        XCTAssertEqual(ActionPreset.focusedAppVoice.action.display, "Focused app")
         XCTAssertEqual(ActionPreset.focusedAppVoice.defaultBehavior, .tap)
     }
 
@@ -421,7 +509,10 @@ final class ModelTests: XCTestCase {
 
         XCTAssertEqual(emitter.emit(ActionPreset.codexDictate.action, behavior: .toggleHold), .held)
         XCTAssertNotNil(emitter.heldChord)
-        XCTAssertEqual(emitter.emit(ActionPreset.codexDictate.action, behavior: .toggleHold), .released)
+        XCTAssertEqual(
+            emitter.emit(ActionPreset.codexDictate.action, behavior: .toggleHold),
+            .released(followUpPerformed: false)
+        )
         XCTAssertNil(emitter.heldChord)
         XCTAssertEqual(events.map(\.2), [true, false])
         XCTAssertEqual(events.map(\.0), [2, 2])
@@ -451,10 +542,82 @@ final class ModelTests: XCTestCase {
                 behavior: .toggleHold,
                 releaseFollowUp: .pressReturn
             ),
-            .released
+            .released(followUpPerformed: true)
         )
         XCTAssertEqual(events.map(\.0), [2, 2, 36, 36])
         XCTAssertEqual(events.map(\.1), [true, false, true, false])
+    }
+
+    func testFocusChangeReleasesHeldShortcutWithoutSendingReturn() {
+        var focusMatches = true
+        var events: [(CGKeyCode, Bool)] = []
+        let emitter = ShortcutEmitter(
+            permissionCheck: { true },
+            eventPoster: { code, _, isDown in
+                events.append((code, isDown))
+                return true
+            }
+        )
+
+        XCTAssertEqual(
+            emitter.emit(
+                ActionPreset.codexDictate.action,
+                behavior: .toggleHold,
+                releaseFollowUp: .pressReturn,
+                emissionGuard: { focusMatches }
+            ),
+            .held
+        )
+        focusMatches = false
+        XCTAssertEqual(
+            emitter.emit(ActionPreset.macOSDictation.action, behavior: .tap),
+            .releasedWithoutFollowUp
+        )
+        XCTAssertNil(emitter.heldChord)
+        XCTAssertEqual(events.map(\.0), [2, 2])
+        XCTAssertEqual(events.map(\.1), [true, false])
+    }
+
+    func testFocusChangeDuringReleaseDelaySkipsReturn() {
+        var releaseGuardChecks = 0
+        var events: [(CGKeyCode, Bool)] = []
+        let emitter = ShortcutEmitter(
+            permissionCheck: { true },
+            eventPoster: { code, _, isDown in
+                events.append((code, isDown))
+                return true
+            }
+        )
+
+        XCTAssertEqual(
+            emitter.emit(
+                ActionPreset.codexDictate.action,
+                behavior: .toggleHold,
+                releaseFollowUp: .pressReturn,
+                emissionGuard: {
+                    releaseGuardChecks += 1
+                    return releaseGuardChecks < 3
+                }
+            ),
+            .held
+        )
+        XCTAssertEqual(
+            emitter.emit(ActionPreset.codexDictate.action, behavior: .toggleHold),
+            .releasedWithoutFollowUp
+        )
+        XCTAssertEqual(events.map(\.0), [2, 2])
+        XCTAssertEqual(events.map(\.1), [true, false])
+    }
+
+    func testFailedKeyUpRetainsHeldShortcutForRetry() {
+        let emitter = ShortcutEmitter(
+            permissionCheck: { true },
+            eventPoster: { _, _, isDown in isDown }
+        )
+
+        XCTAssertEqual(emitter.emit(ActionPreset.codexDictate.action, behavior: .toggleHold), .held)
+        XCTAssertFalse(emitter.releaseHeld())
+        XCTAssertNotNil(emitter.heldChord)
     }
 
     func testEmissionGuardPreventsShortcutPostingAfterFocusChanges() {

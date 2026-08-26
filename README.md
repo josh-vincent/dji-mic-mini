@@ -43,11 +43,11 @@ Plug the DJI receiver into the Mac over USB-C. Bluetooth-only mode exposes audio
 
 | Transmitter gesture | Action | Output |
 | --- | --- | --- |
-| Single press | Focused App Voice | Voice in the active Hermes, ChatGPT, or Claude window |
+| Single press | Focused App Voice | App voice controls in Codex, Hermes, or Claude; macOS Dictation everywhere else |
 | Double press | Wispr Flow | Double-tap Option |
 | Triple press | macOS Dictation | Double-tap Fn |
 
-All three actions can be changed from the menu bar’s **Settings…** panel. **Focused App Voice** snapshots the frontmost application on the first short tap and routes to the selected Hermes session (Control–B), ChatGPT chat (Control–Shift–V), or Claude composer (its configured Voice Dictation shortcut). If no supported assistant is focused, it sends nothing. Linked presets include Codex Voice Chat, Codex Hold to Dictate, Codex Toggle Dictation, Claude Quick Entry, and Claude Voice Dictation. Other presets include Hermes Voice Mode (Control–B), Wispr Flow Hands-free (Fn–Space), Wispr Flow Double Option, and macOS Dictation. A shortcut recorder supports other app-specific combinations.
+All three actions can be changed from the menu bar’s **Settings…** panel. **Focused App Voice** snapshots the frontmost application on the first short tap. In Codex it uses the configured Hold to Dictate shortcut (Control–Shift–D by default), with the next short press releasing the shortcut and sending Return. Hermes uses Control–B. Claude uses its configured Voice Dictation shortcut and falls back to macOS Dictation when that shortcut is unassigned. Messages, WhatsApp, Discord, Firefox, Safari, Chrome, and every other focused app use macOS Dictation, so the cursor only needs to be in an editable text field. Linked presets include Codex Voice Chat, Codex Hold to Dictate, Codex Toggle Dictation, Claude Quick Entry, and Claude Voice Dictation. Other presets include Hermes Voice Mode (Control–B), Wispr Flow Hands-free (Fn–Space), Wispr Flow Double Option, and macOS Dictation. A shortcut recorder supports other app-specific combinations.
 
 ## Hermes voice mode
 

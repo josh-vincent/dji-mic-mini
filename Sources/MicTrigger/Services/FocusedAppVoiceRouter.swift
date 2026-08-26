@@ -1,8 +1,10 @@
 import Foundation
 
 struct FocusedVoiceRoute: Equatable {
-    var appName: String
+    var title: String
     var action: ShortcutAction
+    var behavior: TriggerBehavior = .tap
+    var releaseFollowUp: ReleaseFollowUp = .none
 }
 
 struct FocusedAppVoiceRouter {
@@ -14,23 +16,41 @@ struct FocusedAppVoiceRouter {
     ) -> FocusedVoiceRoute? {
         switch bundleIdentifier {
         case "com.nousresearch.hermes":
-            return FocusedVoiceRoute(appName: "Hermes", action: ActionPreset.hermesVoiceMode.action)
+            return FocusedVoiceRoute(title: "Hermes Voice", action: ActionPreset.hermesVoiceMode.action)
         case "com.openai.codex":
+            let configuredAction = linkedAction(.codexHoldToDictate)
             return FocusedVoiceRoute(
-                appName: "ChatGPT",
-                action: .keyChord(KeyChord(
-                    keyCode: 9,
-                    modifiers: [.control, .shift],
-                    keyLabel: "V"
-                ))
+                title: "Codex Hold to Dictate",
+                action: codexHoldAction(configuredAction),
+                behavior: .toggleHold,
+                releaseFollowUp: .pressReturn
             )
         case "com.anthropic.claudefordesktop":
-            guard let action = linkedAction(.claudeVoiceDictation), action != .disabled else {
-                return nil
-            }
-            return FocusedVoiceRoute(appName: "Claude", action: action)
+            let configuredAction = linkedAction(.claudeVoiceDictation)
+            let action = configuredAction ?? ActionPreset.macOSDictation.action
+            return FocusedVoiceRoute(
+                title: action == ActionPreset.macOSDictation.action
+                    ? "Claude · macOS Dictation"
+                    : "Claude Voice Dictation",
+                action: action
+            )
         default:
-            return nil
+            guard bundleIdentifier != nil else { return nil }
+            return FocusedVoiceRoute(
+                title: "macOS Dictation",
+                action: ActionPreset.macOSDictation.action
+            )
         }
+    }
+
+    private func codexHoldAction(_ configuredAction: ShortcutAction?) -> ShortcutAction {
+        guard let configuredAction else {
+            return LinkedShortcut.codexHoldToDictate.fallbackAction
+        }
+        guard case let .keyChord(chord) = configuredAction else { return .disabled }
+        guard !ModifierKey.allCases.map(\.keyCode).contains(chord.keyCode) else {
+            return .disabled
+        }
+        return configuredAction
     }
 }

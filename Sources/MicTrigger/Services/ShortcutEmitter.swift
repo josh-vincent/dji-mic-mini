@@ -4,7 +4,8 @@ import Foundation
 enum ShortcutEmission: Equatable {
     case tapped
     case held
-    case released
+    case released(followUpPerformed: Bool)
+    case releasedWithoutFollowUp
     case failed
 }
 
@@ -12,6 +13,8 @@ final class ShortcutEmitter {
     typealias EventPoster = (CGKeyCode, CGEventFlags, Bool) -> Bool
 
     private(set) var heldChord: KeyChord?
+    private var heldReleaseFollowUp: ReleaseFollowUp = .none
+    private var heldEmissionGuard: (() -> Bool)?
     private let permissionCheck: () -> Bool
     private let eventPoster: EventPoster
 
@@ -32,26 +35,24 @@ final class ShortcutEmitter {
         _ action: ShortcutAction,
         behavior: TriggerBehavior,
         releaseFollowUp: ReleaseFollowUp = .none,
-        emissionGuard: () -> Bool = { true }
+        emissionGuard: @escaping () -> Bool = { true }
     ) -> ShortcutEmission {
+        if heldChord != nil {
+            return completeHeld()
+        }
+
         guard permissionCheck() else { return .failed }
         guard emissionGuard() else { return .failed }
 
         if behavior == .toggleHold, case let .keyChord(chord) = action {
-            if heldChord == chord {
-                guard releaseHeld() else { return .failed }
-                guard perform(releaseFollowUp) else { return .failed }
-                return .released
-            }
-            _ = releaseHeld()
             guard postKey(code: chord.keyCode, flags: chord.modifiers.cgEventFlags, keyDown: true) else {
                 return .failed
             }
             heldChord = chord
+            heldReleaseFollowUp = releaseFollowUp
+            heldEmissionGuard = emissionGuard
             return .held
         }
-
-        _ = releaseHeld()
 
         switch action {
         case let .keyChord(chord):
@@ -75,24 +76,36 @@ final class ShortcutEmitter {
     func releaseHeld() -> Bool {
         guard let chord = heldChord else { return true }
         let released = postKey(code: chord.keyCode, flags: chord.modifiers.cgEventFlags, keyDown: false)
-        heldChord = nil
+        if released {
+            heldChord = nil
+            heldReleaseFollowUp = .none
+            heldEmissionGuard = nil
+        }
         return released
+    }
+
+    func completeHeld() -> ShortcutEmission {
+        let releaseFollowUp = heldReleaseFollowUp
+        let emissionGuard = heldEmissionGuard
+        guard releaseHeld() else { return .failed }
+
+        switch releaseFollowUp {
+        case .none:
+            return .released(followUpPerformed: false)
+        case .pressReturn:
+            guard emissionGuard?() != false else { return .releasedWithoutFollowUp }
+            // Give the target app a moment to process the shortcut release first.
+            Thread.sleep(forTimeInterval: 0.12)
+            guard emissionGuard?() != false else { return .releasedWithoutFollowUp }
+            return postTap(code: 36, flags: [])
+                ? .released(followUpPerformed: true)
+                : .failed
+        }
     }
 
     private func postTap(code: CGKeyCode, flags: CGEventFlags) -> Bool {
         guard postKey(code: code, flags: flags, keyDown: true) else { return false }
         return postKey(code: code, flags: flags, keyDown: false)
-    }
-
-    private func perform(_ followUp: ReleaseFollowUp) -> Bool {
-        switch followUp {
-        case .none:
-            return true
-        case .pressReturn:
-            // Give the target app a moment to process the shortcut release first.
-            Thread.sleep(forTimeInterval: 0.12)
-            return postTap(code: 36, flags: [])
-        }
     }
 
     private func postKey(code: CGKeyCode, flags: CGEventFlags, keyDown: Bool) -> Bool {

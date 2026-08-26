@@ -125,7 +125,7 @@ enum ShortcutAction: Codable, Equatable {
         case let .modifierTaps(key, count):
             Array(repeating: key.symbol, count: count).joined(separator: "  ")
         case .focusedAppVoice:
-            "Active assistant"
+            "Focused app"
         case .disabled:
             "No action"
         }

@@ -66,7 +66,7 @@ struct MappingEditor: View {
 
             if preset == .focusedAppVoice {
                 Label(
-                    "Routes to the active Hermes session, ChatGPT chat, or Claude composer",
+                    "Uses Codex, Hermes, or Claude voice controls; macOS Dictation in every other app",
                     systemImage: "macwindow.on.rectangle"
                 )
                 .font(.caption)

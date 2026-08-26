@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     private let appHotkeys = AppHotkeyConfigurationService()
     private let focusedVoiceRouter = FocusedAppVoiceRouter()
     private var permissionTimer: Timer?
+    private var workspaceActivationObserver: NSObjectProtocol?
     private var hasStarted = false
     private var pendingFocusedBundleIdentifier: String?
 
@@ -85,6 +86,16 @@ final class AppModel: ObservableObject {
         refreshLinkedShortcuts()
         refreshPermissions()
         restartMonitoring()
+        workspaceActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.shortcutEmitter.heldChord != nil else { return }
+                self.releaseHeldShortcut(reason: "Focus changed — held shortcut released")
+            }
+        }
         permissionTimer?.invalidate()
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -174,6 +185,10 @@ final class AppModel: ObservableObject {
 
     func shutdown() {
         _ = shortcutEmitter.releaseHeld()
+        if let workspaceActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(workspaceActivationObserver)
+            self.workspaceActivationObserver = nil
+        }
         monitor.stop()
     }
 
@@ -212,6 +227,21 @@ final class AppModel: ObservableObject {
         guard let configuredMapping = preferences.mappings.first(where: { $0.pressCount == count }) else {
             return
         }
+        if shortcutEmitter.heldChord != nil {
+            switch shortcutEmitter.completeHeld() {
+            case let .released(followUpPerformed):
+                lastTrigger = followUpPerformed
+                    ? "Held shortcut released → Return"
+                    : "Held shortcut released"
+            case .releasedWithoutFollowUp:
+                lastTrigger = "Held shortcut released · focus changed, Return skipped"
+            case .failed:
+                lastTrigger = "Could not release held shortcut"
+            case .tapped, .held:
+                break
+            }
+            return
+        }
         var mapping = configuredMapping
         var requiredFocusedBundleIdentifier: String?
         if mapping.action == .focusedAppVoice {
@@ -219,12 +249,14 @@ final class AppModel: ObservableObject {
                 bundleIdentifier: focusedBundleIdentifier,
                 linkedAction: { [appHotkeys] in appHotkeys.action(for: $0) }
             ) else {
-                lastTrigger = "\(mapping.pressLabel) · No supported assistant focused"
+                lastTrigger = "\(mapping.pressLabel) · No application focused"
                 return
             }
             requiredFocusedBundleIdentifier = focusedBundleIdentifier
-            mapping.title = "\(route.appName) Voice"
+            mapping.title = route.title
             mapping.action = route.action
+            mapping.behavior = route.behavior
+            mapping.releaseFollowUp = route.releaseFollowUp
         }
         guard mapping.action != .disabled else {
             lastTrigger = "\(mapping.pressLabel) · No action"
@@ -254,10 +286,12 @@ final class AppModel: ObservableObject {
             lastTrigger = "\(mapping.pressLabel) → \(mapping.title)"
         case .held:
             lastTrigger = "\(mapping.title) held — press once again to release"
-        case .released:
-            lastTrigger = mapping.releaseFollowUp == .pressReturn
-                ? "\(mapping.title) released → Return"
-                : "\(mapping.title) released"
+        case let .released(followUpPerformed):
+            lastTrigger = followUpPerformed
+                ? "Held shortcut released → Return"
+                : "Held shortcut released"
+        case .releasedWithoutFollowUp:
+            lastTrigger = "Held shortcut released · focus changed, Return skipped"
         case .failed:
             lastTrigger = "Could not send \(mapping.action.display)"
         }
@@ -265,7 +299,10 @@ final class AppModel: ObservableObject {
 
     private func releaseHeldShortcut(reason: String) {
         guard shortcutEmitter.heldChord != nil else { return }
-        _ = shortcutEmitter.releaseHeld()
-        lastTrigger = reason
+        if shortcutEmitter.releaseHeld() {
+            lastTrigger = reason
+        } else {
+            lastTrigger = "Could not release held shortcut"
+        }
     }
 }
